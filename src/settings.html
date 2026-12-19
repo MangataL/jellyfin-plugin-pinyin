@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>拼音排序</title></head>
+<body>
+<div id="pinyinSettings" data-role="page" class="page type-interior pluginConfigurationPage"
+     data-require="emby-button,emby-checkbox,emby-select,emby-textarea">
+  <div data-role="content"><div class="content-primary">
+    <form style="max-width:42em">
+      <h2>拼音排序</h2>
+      <p>只调整电影和剧集的排序标题。片名、文件名和单集顺序保持不变。</p>
+      <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" name="Enabled"><span>启用插件</span></label></div>
+      <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" name="Automatic"><span>入库和标题更新后自动处理</span></label></div>
+      <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" name="ProtectExisting"><span>保留已有排序标题和手动修改</span></label></div>
+      <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" name="SkipLatin"><span>跳过不含汉字的标题</span></label></div>
+      <h3>媒体库</h3>
+      <p>只处理勾选的媒体库。留空时不会写入任何条目。</p>
+      <div class="pinyinLibraries"></div>
+      <div class="selectContainer">
+        <label>排序方式
+          <select is="emby-select" name="Initials"><option value="false">全拼</option><option value="true">拼音首字母</option></select>
+        </label>
+      </div>
+      <div class="inputContainer">
+        <label>多音字词典
+          <textarea is="emby-textarea" name="Dictionary" rows="5" placeholder="重庆=chong qing"></textarea>
+        </label>
+        <div class="fieldDescription">每行一条，每字一个音节，用空格隔开。长词优先，ü 写成 v。</div>
+      </div>
+      <button is="emby-button" type="submit" class="raised button-submit block" disabled>保存</button>
+      <p role="status"></p>
+      <p>保存后，可在「计划任务 → Pinyin」补全空值、重新生成或恢复。恢复会暂停插件。</p>
+    </form>
+  </div></div>
+  <script>
+  (function () {
+    const page = document.querySelector('#pinyinSettings');
+    const form = page.querySelector('form');
+    const status = form.querySelector('[role=status]');
+    const submit = form.querySelector('button');
+    const list = form.querySelector('.pinyinLibraries');
+    const id = 'dadb48a3-a8eb-4cde-a09c-e65cf16ef507';
+    const flags = ['Enabled','Automatic','ProtectExisting','SkipLatin'];
+    const norm = s => String(s).replace(/-/g,'').toLowerCase();
+    page.addEventListener('pageshow', async () => {
+      submit.disabled = true;
+      status.textContent = '正在加载…';
+      try {
+        const [config, libs] = await Promise.all([
+          ApiClient.getPluginConfiguration(id),
+          ApiClient.getJSON(ApiClient.getUrl('Library/VirtualFolders'))
+        ]);
+        flags.forEach(k => form.elements[k].checked = config[k]);
+        form.elements.Initials.value = String(config.Initials);
+        form.elements.Dictionary.value = config.Dictionary || '';
+        list.replaceChildren();
+        for (const lib of libs) {
+          const label = document.createElement('label');
+          label.className = 'checkboxContainer';
+          label.style.display = 'block';
+          const box = document.createElement('input');
+          box.type = 'checkbox';
+          box.value = lib.ItemId;
+          box.checked = (config.Libraries || []).map(norm).includes(norm(lib.ItemId));
+          label.append(box, document.createTextNode(' ' + lib.Name));
+          list.append(label);
+        }
+        status.textContent = '';
+        submit.disabled = false;
+      } catch { status.textContent = '加载失败，请确认管理员权限后重试。'; }
+    });
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (!form.elements.ProtectExisting.checked && !confirm('关闭保护后，自动处理和重新生成将可能覆盖自定义排序标题。确认继续？')) return;
+      submit.disabled = true;
+      try {
+        const config = await ApiClient.getPluginConfiguration(id);
+        flags.forEach(k => config[k] = form.elements[k].checked);
+        config.Initials = form.elements.Initials.value === 'true';
+        config.Dictionary = form.elements.Dictionary.value;
+        config.Libraries = Array.from(list.querySelectorAll('input:checked'), input => input.value);
+        await ApiClient.updatePluginConfiguration(id,config);
+        status.textContent = '已保存。';
+      } catch { status.textContent = '保存失败，请检查多音字词典格式和连接。'; }
+      finally { submit.disabled = false; }
+    });
+  })();
+  </script>
+</div>
+</body>
+</html>
