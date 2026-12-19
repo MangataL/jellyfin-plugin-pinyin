@@ -38,4 +38,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$GITHUB_REF_NAME" = "v$(jq -r '.[0].versions[0].version' dist/manifest.json)"
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # A manually tested release may already have created this tag.
+            package="Pinyin_${GITHUB_REF_NAME#v}.zip"
+            gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --dir published --pattern "$package" --pattern manifest.json --pattern SHA256SUMS
+            cmp <(jq -S '.[0] | del(.versions[0].timestamp, .versions[0].checksum)' dist/manifest.json) \
+                <(jq -S '.[0] | del(.versions[0].timestamp, .versions[0].checksum)' published/manifest.json)
+            cd published
+            test "$(sha256sum "$package")" = "$(cat SHA256SUMS)"
+            test "$(md5sum "$package" | cut -d' ' -f1)" = "$(jq -r '.[0].versions[0].checksum' manifest.json)"
+            echo "Verified existing release $GITHUB_REF_NAME"
+            exit 0
+          fi
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
